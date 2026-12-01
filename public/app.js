@@ -38,8 +38,8 @@ function closeModal() { $('#modal').hidden = true; }
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal' || e.target.dataset.act === 'close') closeModal(); });
 
 /* ---------- AI ---------- */
-let AI_ON = false;
-fetch('/api/status').then(r => r.json()).then(j => { AI_ON = !!j.ai; if (location.hash === '#me') render(); }).catch(() => {});
+let AI_ON = false, AI_REASON = '';
+fetch('/api/status').then(r => r.json()).then(j => { AI_ON = !!j.ai; AI_REASON = j.reason || ''; if (location.hash === '#me') render(); }).catch(() => {});
 async function ai(messages, { json = true, temperature = 0.8, tier } = {}) {
   if (!AI_ON) throw new Error('offline');
   const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages, json, temperature, tier }) });
@@ -564,7 +564,7 @@ views.me = () => {
   </div>
   <div class="card">
     <h3>数据</h3>
-    <div class="set"><span><span class="dot ${AI_ON ? 'on' : ''}"></span>AI ${AI_ON ? '已连接' : '未连接（离线模板）'}</span></div>
+    <div class="set"><span><span class="dot ${AI_ON ? 'on' : ''}"></span>AI ${AI_ON ? '已连接' : '未连接（离线模板）'}${AI_REASON ? `<div class="faint">${esc(AI_REASON)}</div>` : ''}</span></div>
     <div class="set"><span>导出 / 导入备份</span><div class="row"><button class="btn sm" data-act="export">导出</button><label class="btn sm">导入<input type="file" accept=".json" id="imp" hidden></label></div></div>
     <div class="set"><span>重新做测评</span><button class="btn sm" data-act="retake">重新开始</button></div>
     <div class="set"><span>清空所有数据</span><button class="btn sm danger" data-act="wipe">清空</button></div>

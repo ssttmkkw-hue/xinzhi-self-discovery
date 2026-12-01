@@ -22,7 +22,12 @@ loadEnv();
 // 部署（Render 等）：只需设置环境变量 API_URL = 函数计算网关地址，其余全用默认值
 // AI_PROVIDER=fc：自建函数计算网关，POST {model,messages,...} → {reply}，无需 key（设置了 API_URL 时的默认）
 // AI_PROVIDER=openai：标准 OpenAI 兼容接口（需 AI_API_KEY）
-const GATEWAY = (process.env.API_URL || '').trim();
+// 容错：允许不带 https://、带引号或首尾空格
+const GATEWAY = (() => {
+  let u = String(process.env.API_URL || '').trim().replace(/^["']|["']$/g, '').trim();
+  if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+  return u;
+})();
 const PROVIDER = process.env.AI_PROVIDER || (GATEWAY ? 'fc' : 'openai');
 const DEF = PROVIDER === 'fc'
   ? { model: 'qwen4-max', fast: 'qwen-plus', deep: 'qwen4-max' }
@@ -35,7 +40,13 @@ const AI = {
   fast: process.env.AI_MODEL_FAST || DEF.fast,                       // 判断要不要追问：要快
   deep: process.env.AI_MODEL_DEEP || process.env.AI_MODEL || DEF.deep, // 使命卡、周复盘：要准
 };
-const aiReady = () => AI.provider === 'fc' ? /^https?:\/\//.test(AI.base) : (!!AI.key && !/^sk-x+$|填|your/i.test(AI.key));
+const aiReady = () => AI.provider === 'fc' ? /^https?:\/\/[^/\s]+\.[^/\s]+/.test(AI.base) : (!!AI.key && !/^sk-x+$|填|your/i.test(AI.key));
+// 没连上时给出原因（不暴露地址），方便在部署平台上排查
+function aiReason() {
+  if (aiReady()) return null;
+  if (AI.provider === 'fc') return process.env.API_URL ? 'API_URL 格式不对（应为网关地址，如 https://xxx.fcapp.run）' : '没有设置环境变量 API_URL';
+  return '没有设置 API_URL，也没有配置 AI_API_KEY';
+}
 
 // 简单限流：部署到公网后防止有人通过本服务刷网关额度（按 IP，内存计数）
 const RATE = { windowMs: 10 * 60 * 1000, max: Number(process.env.RATE_LIMIT || 80) };
@@ -111,7 +122,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/api/status') {
-      return send(res, 200, { ai: aiReady(), model: aiReady() ? AI.model : null });
+      return send(res, 200, { ai: aiReady(), model: aiReady() ? AI.model : null, ...(aiReady() ? {} : { reason: aiReason() }) });
     }
     if (url.pathname === '/api/chat' && req.method === 'POST') {
       if (!aiReady()) return send(res, 503, { error: 'AI 未配置：设置环境变量 API_URL（或在 .env 里配置）' });
@@ -148,5 +159,5 @@ server.listen(PORT, () => {
   // 不打印网关完整地址（日志可能被别人看到）
   console.log(aiReady()
     ? `AI 已连接 [${AI.provider}] ${new URL(AI.base).host.replace(/^(.{6}).*(.{12})$/, '$1…$2')}  日常=${AI.model} 快速=${AI.fast} 深度=${AI.deep}`
-    : 'AI 未配置，使用离线模板模式（设置环境变量 API_URL 后重启）');
+    : `AI 未连接（${aiReason()}），使用离线模板模式`);
 });
