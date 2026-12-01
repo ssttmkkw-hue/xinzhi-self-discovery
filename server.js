@@ -51,8 +51,14 @@ function aiReason() {
 // 简单限流：部署到公网后防止有人通过本服务刷网关额度（按 IP，内存计数）
 const RATE = { windowMs: 10 * 60 * 1000, max: Number(process.env.RATE_LIMIT || 80) };
 const hits = new Map();
+// Render 前面有 Cloudflare：优先用它给的真实客户端 IP，否则所有人可能被当成同一个代理 IP
+const IP_HEADERS = ['cf-connecting-ip', 'true-client-ip', 'x-forwarded-for'];
+function clientIp(req) {
+  for (const h of IP_HEADERS) if (req.headers[h]) return { ip: String(req.headers[h]).split(',')[0].trim(), from: h };
+  return { ip: req.socket.remoteAddress || '', from: 'socket' };
+}
 function rateLimited(req) {
-  const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+  const { ip } = clientIp(req);
   const now = Date.now(), h = hits.get(ip);
   if (!h || now - h.t > RATE.windowMs) { hits.set(ip, { t: now, n: 1 }); return false; }
   return ++h.n > RATE.max;
@@ -122,7 +128,12 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname === '/api/status') {
-      return send(res, 200, { ai: aiReady(), model: aiReady() ? AI.model : null, ...(aiReady() ? {} : { reason: aiReason() }) });
+      const { ip, from } = clientIp(req);
+      const privateIp = /^(10\.|127\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|::1|::ffff:(10|127|192\.168)\.|fc|fd)/i.test(ip);
+      return send(res, 200, {
+        ai: aiReady(), model: aiReady() ? AI.model : null, ...(aiReady() ? {} : { reason: aiReason() }),
+        limit: { per10min: RATE.max, ipFrom: from, ipIsPrivate: privateIp }, // 排查限流是否按真实用户计数（不返回 IP 本身）
+      });
     }
     if (url.pathname === '/api/chat' && req.method === 'POST') {
       if (!aiReady()) return send(res, 503, { error: 'AI 未配置：设置环境变量 API_URL（或在 .env 里配置）' });
