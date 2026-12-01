@@ -1,0 +1,12 @@
+{
+  "name": "心之所向 · 自我探索与成长",
+  "short_name": "心之所向",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "portrait",
+  "background_color": "#f5efe4",
+  "theme_color": "#f5efe4",
+  "icons": [
+    { "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23c4673f'/%3E%3Cpath d='M32 12 L39 32 L32 52 L25 32Z' fill='%23f5efe4'/%3E%3C/svg%3E", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
