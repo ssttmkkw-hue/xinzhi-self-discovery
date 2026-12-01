@@ -3,19 +3,48 @@
 第一步用 10 个问题认识自己，生成使命卡；第二步由 AI 教练把使命拆成每日任务，每周日复盘。
 这是验证体验用的手机网页版，跑通后再迁移到微信小程序。
 
-## 启动
+## 部署到 Render
+
+只需要一个环境变量：**`API_URL`**（函数计算网关的地址）。
+
+**方式一：Blueprint（最省事）**
+Render 后台 → New → Blueprint → 选这个仓库。它会读取 `render.yaml`，创建时提示你填 `API_URL`。
+
+**方式二：手动建 Web Service**
+
+| 设置 | 填写 |
+|---|---|
+| Runtime | Node |
+| Build Command | `npm install` |
+| Start Command | `npm start` |
+| Environment | `API_URL` = 你的网关地址 |
+| Health Check Path | `/api/status`（可选） |
+
+部署后打开 `https://你的服务.onrender.com/api/status`，看到 `{"ai":true,...}` 就说明网关接通了。
+
+说明：
+- 端口读 Render 提供的 `PORT`，不用设置。
+- 模型档位有默认值（见下文），一般不用设置。
+- **限流：** 每个 IP 每 10 分钟最多调用 80 次 AI，防止有人通过这个公开网站刷你的网关额度。正常用一整天也用不到这么多。可以用环境变量 `RATE_LIMIT` 调整。
+- 免费版 Render 闲置 15 分钟后会休眠，下一次打开要等 30 秒到 1 分钟才能醒来。
+- 网关地址只存在 Render 的环境变量里：前端看不到，日志里也会打码。
+
+## 本地启动
 
 ```
-node server.js 5228
+npm start
 ```
 或双击 `启动.bat`，然后打开 http://localhost:5228 （建议用浏览器的手机模式看）。
+本地把 `.env.example` 复制为 `.env`，填上 `API_URL`（`.env` 不进仓库）。
 
 ## 接入 AI
 
-把 `.env.example` 复制为 `.env` 再填写（`.env` 不进仓库）。支持两种接法：
+支持两种接法：
 
-- **`AI_PROVIDER=fc`：** 自建的阿里云函数计算网关，无需 key。请求是 POST `{model, messages, temperature, max_tokens}`，返回 `{reply, usedModel, usage}`。
-- **`AI_PROVIDER=openai`：** 任何 OpenAI 兼容接口，需要填 `AI_API_KEY`。
+- **网关（默认）：** 设置了 `API_URL` 就走自建的阿里云函数计算网关，无需 key。请求是 POST `{model, messages, temperature, max_tokens}`，返回 `{reply, usedModel, usage}`。
+- **OpenAI 兼容接口：** 设置 `AI_PROVIDER=openai`、`AI_API_KEY`、`AI_BASE_URL`。
+
+前端只能选档位，不能指定模型；消息条数、长度和参数都在服务端限制了范围。
 
 模型分三档：
 
@@ -27,7 +56,7 @@ node server.js 5228
 
 网关连不上时，所有 AI 环节都会自动退回离线模板，照样能用。
 
-> 网关不需要密码，地址泄露后谁都能用你的额度。地址只写在本地 `.env` 里，不要提交到仓库；正式上线前，建议给网关加一个简单的验证口令。
+> 网关不需要密码，地址泄露后谁都能用你的额度。地址只放在本地 `.env` 或 Render 的环境变量里，不要提交到仓库。限流只能挡住"通过本网站刷"，挡不住拿到网关地址的人直接调用；正式上线前，建议给网关加一个简单的验证口令。
 
 ## 功能
 
@@ -60,6 +89,7 @@ node server.js 5228
 
 ## 文件
 
-- `server.js` 零依赖 Node 服务：静态文件 + `/api/chat` 代理（key 只在服务端）
+- `server.js` 零依赖 Node 服务：静态文件 + `/api/chat` 代理（网关地址/key 只在服务端）+ 按 IP 限流
+- `render.yaml` / `package.json` Render 部署配置
 - `public/content.js` 题目、追问、教练风格、全部提示词——改文案只动这里
 - `public/app.js` 全部页面逻辑，数据存 localStorage（键 `xinzhi.v1`）；控制台 `__xz.state` 可查看数据

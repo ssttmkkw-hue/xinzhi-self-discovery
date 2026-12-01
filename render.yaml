@@ -1,0 +1,15 @@
+# Render Blueprint：New → Blueprint → 选这个仓库即可一键创建
+# 也可以手动建 Web Service：Runtime=Node，Build Command 留空或填 `npm install`，Start Command 填 `npm start`
+services:
+  - type: web
+    name: xinzhi-self-discovery
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/status
+    envVars:
+      - key: API_URL        # 函数计算网关地址，创建时 Render 会让你填
+        sync: false
+      - key: NODE_VERSION
+        value: "22"

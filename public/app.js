@@ -48,7 +48,7 @@ async function ai(messages, { json = true, temperature = 0.8, tier } = {}) {
   return json ? j.data : j.content;
 }
 const stylePrompt = () => C.coachStyles[S.settings.style].prompt;
-const offlineNote = e => { if (e && e.message !== 'offline') { console.warn(e); toast('AI 暂时连不上，先用离线模板'); } };
+const offlineNote = e => { if (e && e.message !== 'offline') { console.warn(e); toast(/频繁/.test(e.message) ? e.message + '，先用离线模板' : 'AI 暂时连不上，先用离线模板', 3000); } };
 
 /* ---------- 语音输入 ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
