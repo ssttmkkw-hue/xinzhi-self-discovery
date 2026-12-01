@@ -91,6 +91,8 @@ function voiceHelp(kind) {
     <ol class="small muted"><li>点一下输入框，弹出键盘</li><li>点键盘上的麦克风（微信输入法、搜狗、讯飞、iOS 键盘都有）</li><li>说完自动转成文字，识别效果通常比网页还好</li></ol>
     <button class="btn primary block" data-act="close">知道了</button>`);
 }
+const AVA = '<span class="ava" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 15a5 5 0 0 1 10 0M12 5v2M5.2 8.2l1.4 1.4M18.8 8.2l-1.4 1.4M3 15h2M19 15h2M4 19h16"/></svg></span>';
+const coachSays = (html, who = '') => `<div class="coach-line">${AVA}<div style="flex:1">${who ? `<span class="who">${who}</span>` : ''}${html}</div></div>`;
 const micBtn = id => `<button class="mic" data-voice="${id}" title="语音输入" aria-label="语音输入"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>`;
 
 /* ---------- 全屏（竖屏） ----------
@@ -126,6 +128,7 @@ document.addEventListener('click', e => {
 
 /* ---------- 路由 ---------- */
 const TABS = ['today', 'coach', 'review', 'me'];
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; // 刷新后从顶部开始
 function go(v) { if (location.hash === '#' + v) render(); else location.hash = v; }
 window.addEventListener('hashchange', render);
 let timerI;
@@ -150,15 +153,22 @@ const views = {};
 views.home = () => {
   const n = Object.values(S.answers).filter(x => x.a.trim()).length;
   app.innerHTML = `<div class="hero">
-    <div class="mark"><svg viewBox="0 0 24 24"><path d="M12 2l3 10-3 10-3-10z"/></svg></div>
+    <svg class="sun" viewBox="0 0 120 72" aria-hidden="true">
+      <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6b48f"/><stop offset="1" stop-color="#e98a62"/></linearGradient>
+        <clipPath id="above"><rect width="120" height="52"/></clipPath></defs>
+      <circle cx="60" cy="52" r="24" fill="url(#sg)" clip-path="url(#above)"/>
+      <g stroke="#ecaa86" stroke-width="2.5" stroke-linecap="round"><path d="M60 8v9M28 20l6 6M92 20l-6 6M14 44h9M97 44h9"/></g>
+      <path d="M8 52h104" stroke="#e7d8c6" stroke-width="2" stroke-linecap="round"/>
+      <path d="M30 60h60M46 67h28" stroke="#efe4d6" stroke-width="2" stroke-linecap="round"/>
+    </svg>
     <div class="eyebrow">心之所向 · 自我探索与成长</div>
     <h1>你是谁？<br>你为何而来？</h1>
     <p class="muted">先用 10 个问题认识自己，再由 AI 教练陪你，把使命拆成每一天能做的小事。</p>
   </div>
   <ul class="steps">
-    <li><b>一</b><div><b class="serif">了解自己</b><div class="muted small">10 个问题，生成你的使命卡</div></div></li>
-    <li><b>二</b><div><b class="serif">拆解使命</b><div class="muted small">年度方向 → 季度里程碑 → 本周重点</div></div></li>
-    <li><b>三</b><div><b class="serif">每日同行</b><div class="muted small">每天 1~3 个小任务，晚上一句话反思，每周日复盘</div></div></li>
+    <li><b class="n">一</b><div><div class="t">了解自己</div><div class="muted small">10 个问题，生成你的使命卡</div></div></li>
+    <li><b class="n">二</b><div><div class="t">拆解使命</div><div class="muted small">年度方向 → 季度里程碑 → 本周重点</div></div></li>
+    <li><b class="n">三</b><div><div class="t">每日同行</div><div class="muted small">每天 1~3 件小事，晚上一句话，每周日复盘</div></div></li>
   </ul>
   <div class="tips">建议拿出纸和笔，或者直接用语音。<br>不要用理性分析太久，第一反应往往更有价值。大约需要 20 分钟，可以随时离开，进度会自动保存。</div>
   ${isIOS && !isStandalone ? '<p class="faint">iPhone 想全屏：Safari 底部「分享 → 添加到主屏幕」，从桌面图标打开。</p>' : ''}
@@ -180,7 +190,7 @@ views.quiz = () => {
   <p class="hint">${esc(q.hint)}</p>
   <div class="field"><textarea id="ans" placeholder="写下你的第一反应…">${esc(A.a)}</textarea>${micBtn('ans')}</div>
   <div class="timer" id="timer"></div>
-  ${A.f ? `<div class="follow"><div class="bubble"><span class="who">教练追问</span>${esc(A.f)}</div>
+  ${A.f ? `<div class="follow">${coachSays(`<div class="bubble">${esc(A.f)}</div>`, '教练想多听一点')}
     <div class="field short"><textarea id="fans" placeholder="再多说一点（可以不答）">${esc(A.fa)}</textarea>${micBtn('fans')}</div></div>` : ''}
   <div class="qnav">
     ${S.qi > 0 ? '<button class="btn" data-act="prev">上一题</button>' : ''}
@@ -297,13 +307,13 @@ function saveCardImage() {
   const paint = (draw) => {
     let y = 150;
     ctx.textBaseline = 'top';
-    ctx.fillStyle = '#c4673f'; ctx.font = `600 30px ${sans}`; draw && ctx.fillText('我 的 使 命', 90, y); y += 80;
-    ctx.fillStyle = '#2b2925'; ctx.font = `700 60px ${serif}`; y = wrap(p.mission, 90, y, W - 180, 92, draw) + 40;
+    ctx.fillStyle = '#d0704b'; ctx.font = `600 30px ${sans}`; draw && ctx.fillText('我 的 使 命', 90, y); y += 80;
+    ctx.fillStyle = '#3d332c'; ctx.font = `700 60px ${serif}`; y = wrap(p.mission, 90, y, W - 180, 92, draw) + 40;
     const sec = (title, body) => {
       if (!body) return;
-      ctx.strokeStyle = '#e4dccd'; ctx.setLineDash([8, 8]); if (draw) { ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(W - 90, y); ctx.stroke(); } y += 40;
-      ctx.fillStyle = '#a39b8d'; ctx.font = `600 28px ${sans}`; draw && ctx.fillText(title, 90, y); y += 54;
-      ctx.fillStyle = '#2b2925'; ctx.font = `500 38px ${serif}`; y = wrap(body, 90, y, W - 180, 58, draw) + 30;
+      ctx.strokeStyle = '#eee5d8'; ctx.setLineDash([]); if (draw) { ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(W - 90, y); ctx.stroke(); } y += 40;
+      ctx.fillStyle = '#b3a798'; ctx.font = `600 28px ${sans}`; draw && ctx.fillText(title, 90, y); y += 54;
+      ctx.fillStyle = '#3d332c'; ctx.font = `500 38px ${serif}`; y = wrap(body, 90, y, W - 180, 58, draw) + 30;
     };
     sec('天赋', (p.talents || []).join('　·　'));
     sec('价值观', (p.values || []).join('　·　'));
@@ -311,15 +321,14 @@ function saveCardImage() {
     if (p.quotes?.length) sec('你说过', p.quotes.slice(0, 3).map(([k, v]) => `${k}：${v}`).join('；'));
     if (p.keywords?.length) sec('关键词', p.keywords.map(k => '#' + k).join('  '));
     y += 40;
-    ctx.fillStyle = '#a39b8d'; ctx.font = `400 26px ${sans}`; draw && ctx.fillText(`心之所向 · ${p.generatedAt || dkey()}`, 90, y); y += 120;
+    ctx.fillStyle = '#b3a798'; ctx.font = `400 26px ${sans}`; draw && ctx.fillText(`心之所向 · ${p.generatedAt || dkey()}`, 90, y); y += 120;
     return y;
   };
   cv.width = W; cv.height = 2000; ctx.font = `700 60px ${serif}`;
   const H = Math.max(1350, paint(false));
   cv.height = H;
-  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#fffaf2'); g.addColorStop(1, '#f3e6d2');
+  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#fffdf9'); g.addColorStop(1, '#fbeadb');
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(196,103,63,.2)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(W - 40, 40, 260, 0, Math.PI * 2); ctx.stroke(); ctx.lineWidth = 1;
   paint(true);
   const a = document.createElement('a'); a.download = `我的使命卡_${dkey()}.png`; a.href = cv.toDataURL('image/png'); a.click();
   toast('已保存图片');
@@ -393,15 +402,16 @@ views.today = () => {
   }).join('');
   const rvWk = reviewWeek();
   const showReview = !S.reviews[rvWk]?.summary && (now.getDay() === 0 || rvWk !== wk) && hasData(rvWk);
-  const hour = now.getHours(), hi = hour < 11 ? '早上好' : hour < 14 ? '中午好' : hour < 18 ? '下午好' : '晚上好';
+  const hour = now.getHours();
+  const [hi, sub] = hour < 5 ? ['夜深了', '早点休息，明天再继续也没关系'] : hour < 11 ? ['早上好', '新的一天，慢慢来'] : hour < 14 ? ['中午好', '记得好好吃饭'] : hour < 18 ? ['下午好', '累了就歇一会儿'] : ['晚上好', '今天辛苦了'];
   app.innerHTML = `
-  <div class="top"><div><div class="date">${now.getMonth() + 1}月${now.getDate()}日 · 周${WD[(now.getDay() + 6) % 7]}</div><h2 style="margin:4px 0 0">${hi}</h2></div>
+  <div class="top"><div><div class="date">${now.getMonth() + 1}月${now.getDate()}日 · 周${WD[(now.getDay() + 6) % 7]}</div><h2 style="margin:4px 0 0">${hi}</h2><div class="greet-sub">${sub}</div></div>
     <button class="btn sm" data-go="plan">本周重点</button></div>
-  <div class="mission-strip">「${esc(S.profile.mission)}」</div>
+  <div class="mission-strip"><small>我的使命</small>${esc(S.profile.mission)}</div>
   ${showReview ? `<div class="banner" data-go="review"><div><b>该做周复盘了</b><div class="small" style="opacity:.75">10 分钟，看看这周离使命近了多少</div></div><span>→</span></div>` : ''}
   <div class="week">${strip}</div>
   <div class="card">
-    ${d.note ? `<p class="note">${esc(d.note)}</p>` : ''}
+    ${d.note ? `<div class="note-line">${coachSays(`<p class="note">${esc(d.note)}</p>`)}</div>` : ''}
     <div class="row between"><h3 style="margin:0">今日任务</h3>${d.generated ? '<button class="btn ghost sm" data-act="regentasks">换一批</button>' : ''}</div>
     <div id="tasks">${d.generated ? tasksHTML(d) : '<div class="skeleton"></div><div class="skeleton" style="width:70%"></div>'}</div>
     <div class="addtask"><input id="newtask" placeholder="自己加一件…"><button class="btn sm" data-act="addtask">添加</button></div>
@@ -414,7 +424,7 @@ views.today = () => {
     <div class="energy">${[1, 2, 3, 4, 5].map(n => `<button data-energy="${n}" class="${d.energy === n ? 'on' : ''}">${['很低', '偏低', '一般', '不错', '满格'][n - 1]}</button>`).join('')}</div>
     <button class="btn primary block" data-act="savereflection">记下来</button>
   </div>
-  <p class="faint" style="text-align:center">本周重点：${(S.plan.weekFocus || []).map(esc).join(' ／ ')}</p>`;
+  <div class="focus-foot">本周重点<br>${(S.plan.weekFocus || []).map(esc).join('　·　')}</div>`;
   $('#refl').oninput = e => { d.reflection = e.target.value; save(); };
   $('#newtask').onkeydown = e => { if (e.key === 'Enter') addTask(); };
   if (!d.generated) genTasks();
@@ -460,7 +470,7 @@ views.coach = () => {
   const msgs = S.chat.length ? S.chat : [{ role: 'assistant', content: `我在。关于你的使命——「${S.profile.mission}」——今天想聊点什么？` }];
   app.innerHTML = `<div class="top"><div><div class="date">你的教练 · ${C.coachStyles[S.settings.style].name}</div><h2 style="margin:4px 0 0">聊聊吧</h2></div>${S.chat.length ? '<button class="btn ghost sm" data-act="clearchat">清空</button>' : ''}</div>
   ${S.chat.length ? '' : `<div class="starters">${starters.map(s => `<button data-starter="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}
-  <div class="chat" id="chat">${msgs.map(m => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('')}</div>
+  <div class="chat" id="chat">${msgs.map(m => m.role === 'assistant' ? coachSays(`<div class="msg assistant">${esc(m.content)}</div>`) : `<div class="msg user">${esc(m.content)}</div>`).join('')}</div>
   <div class="composer"><textarea id="cin" rows="1" placeholder="说点什么…"></textarea>${micBtn('cin')}<button class="btn primary sm" data-act="send">发送</button></div>`;
   const cin = $('#cin');
   cin.oninput = () => { cin.style.height = 'auto'; cin.style.height = Math.min(cin.scrollHeight, 120) + 'px'; };
@@ -479,7 +489,7 @@ async function sendChat(text) {
   stopVoice();
   if (!S.chat.length) S.chat.push({ role: 'assistant', content: `我在。关于你的使命——「${S.profile.mission}」——今天想聊点什么？` });
   S.chat.push({ role: 'user', content: v }); save(true); render();
-  const box = $('#chat'); box.insertAdjacentHTML('beforeend', '<div class="msg assistant typing" id="typing">…</div>'); window.scrollTo(0, document.body.scrollHeight);
+  const box = $('#chat'); box.insertAdjacentHTML('beforeend', coachSays('<div class="msg assistant typing" id="typing">正在想…</div>')); window.scrollTo(0, document.body.scrollHeight);
   let reply;
   try { reply = await ai([C.prompts.coachChat({ stylePrompt: stylePrompt(), memory: coachMemory() }), ...S.chat.slice(-16)], { json: false, temperature: 0.85 }); }
   catch (e) { offlineNote(e); reply = '（离线模式）我现在还没接上大模型，没法真正回应你。你可以先把想法写在今天的反思里；在 .env 填好 AI_API_KEY 并重启后，我就能陪你聊了。'; }
@@ -512,7 +522,7 @@ views.review = () => {
   <div class="stats"><div class="stat"><b>${st.done}/${st.total}</b><span>任务完成</span></div><div class="stat"><b>${st.days}</b><span>行动天数</span></div><div class="stat"><b>${st.energy}</b><span>平均能量</span></div></div>
   ${st.refl.length ? `<div class="card"><h3>这周你写下的</h3>${st.refl.map(r => `<div class="refl"><em>周${WD[(parseKey(r.date).getDay() + 6) % 7]}</em>${esc(r.text)}</div>`).join('')}</div>` : ''}
   ${R.summary ? `<div class="card tint"><div class="eyebrow">教练的复盘</div><p>${esc(R.summary)}</p>${R.pattern ? `<p class="small"><b>发现的模式：</b>${esc(R.pattern)}</p>` : ''}</div>
-    <div class="card"><h3>下周重点</h3>${(R.nextFocus || []).map((f, i) => `<div class="task"><b class="serif" style="color:var(--accent)">${i + 1}</b><div class="t-text">${esc(f)}</div></div>`).join('')}
+    <div class="card"><h3>下周重点</h3>${(R.nextFocus || []).map((f, i) => `<div class="task"><span class="num">${i + 1}</span><div class="t-text">${esc(f)}</div></div>`).join('')}
     ${R.adopted ? '<p class="faint" style="margin:10px 0 0">✓ 已设为本周重点</p>' : '<button class="btn primary block" style="margin-top:12px" data-act="adopt">设为接下来一周的重点</button>'}</div>
     <button class="btn ghost block" data-act="redoreview">重新复盘</button>`
   : `<div class="card"><h3>三个问题</h3>${C.weeklyQuestions.map((q, i) => `<p class="small" style="margin:${i ? 16 : 0}px 0 6px"><b>${i + 1}.</b> ${esc(q)}</p>
@@ -542,22 +552,22 @@ views.me = () => {
   const s = S.settings;
   app.innerHTML = `<div class="top"><div><div class="date">${S.profile.generatedAt || ''} 生成</div><h2 style="margin:4px 0 0">我的使命</h2></div></div>
   ${cardHTML(S.profile)}
-  <div class="row" style="margin-bottom:22px"><button class="btn" style="flex:1" data-act="saveimg">保存图片</button><button class="btn" style="flex:1" data-act="editcard">改一改</button>${AI_ON ? '<button class="btn" style="flex:1" data-act="regen">重新生成</button>' : ''}</div>
+  <div class="row" style="margin-bottom:22px"><button class="btn" style="flex:1;padding:12px 8px" data-act="saveimg">保存图片</button><button class="btn" style="flex:1;padding:12px 8px" data-act="editcard">改一改</button>${AI_ON ? '<button class="btn" style="flex:1;padding:12px 8px" data-act="regen">重新生成</button>' : ''}</div>
   <div class="card">
     <h3>教练与提醒</h3>
     <div class="set"><span>教练风格</span><div class="seg">${Object.entries(C.coachStyles).map(([k, v]) => `<button data-style="${k}" class="${s.style === k ? 'on' : ''}">${v.name}</button>`).join('')}</div></div>
     <div class="set"><span>早上发任务</span><input type="time" id="s-m" value="${s.morning}"></div>
     <div class="set"><span>晚上写反思</span><input type="time" id="s-e" value="${s.evening}"></div>
     <div class="set"><div><div>加到手机日历</div><div class="faint">每天两次 + 周日复盘，关掉网页也会响</div></div><button class="btn sm" data-act="ics">下载</button></div>
-    <div class="set"><div><div>全屏模式</div><div class="faint">${fsHint()}</div></div><button class="btn sm" data-act="fullscreen">${s.fullscreen ? '已开启' : '开启'}</button></div>
-    <div class="set"><div><div>网页通知</div><div class="faint">仅在网页开着时有效</div></div><button class="btn sm" data-act="notify">${s.notify ? '已开启' : '开启'}</button></div>
+    <div class="set"><div><div>全屏模式</div><div class="faint">${fsHint()}</div></div><button class="switch ${s.fullscreen ? 'on' : ''}" data-act="fullscreen" aria-label="全屏模式" aria-pressed="${!!s.fullscreen}"></button></div>
+    <div class="set"><div><div>网页通知</div><div class="faint">仅在网页开着时有效</div></div><button class="switch ${s.notify ? 'on' : ''}" data-act="notify" aria-label="网页通知" aria-pressed="${!!s.notify}"></button></div>
   </div>
   <div class="card">
     <h3>数据</h3>
     <div class="set"><span><span class="dot ${AI_ON ? 'on' : ''}"></span>AI ${AI_ON ? '已连接' : '未连接（离线模板）'}</span></div>
     <div class="set"><span>导出 / 导入备份</span><div class="row"><button class="btn sm" data-act="export">导出</button><label class="btn sm">导入<input type="file" accept=".json" id="imp" hidden></label></div></div>
     <div class="set"><span>重新做测评</span><button class="btn sm" data-act="retake">重新开始</button></div>
-    <div class="set"><span>清空所有数据</span><button class="btn sm" data-act="wipe" style="color:#b0452a">清空</button></div>
+    <div class="set"><span>清空所有数据</span><button class="btn sm danger" data-act="wipe">清空</button></div>
   </div>
   <p class="faint" style="text-align:center">数据只保存在这台设备的浏览器里</p>`;
   $('#s-m').onchange = e => { s.morning = e.target.value; save(true); };
