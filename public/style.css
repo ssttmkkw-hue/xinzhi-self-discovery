@@ -112,6 +112,18 @@ p { margin: 0 0 12px; }
 .qnav { display: flex; gap: 10px; margin-top: 28px; }
 .qnav .primary { flex: 1; }
 
+/* 我的回答 */
+.qa { padding: 18px 18px 16px; }
+.qa.editing { box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-lg); }
+.qa-num { font: 700 20px/1 var(--serif); color: var(--accent); }
+.qa-q { font-family: var(--serif); font-weight: 700; font-size: 16px; line-height: 1.6; margin-bottom: 10px; }
+.ans-text { margin: 0; white-space: pre-wrap; color: var(--ink); line-height: 1.8; }
+.ans-text.empty { color: var(--ink3); font-size: 14px; }
+.ans-follow { margin-top: 10px; padding: 10px 12px; background: var(--soft); border-radius: 12px; font-size: 14px; color: var(--ink2); white-space: pre-wrap; }
+.ans-follow span { display: block; font-size: 12px; color: var(--ink3); margin-bottom: 2px; }
+.qa-changed { font-size: 12px; color: var(--accent-deep); background: var(--accent-soft); padding: 1px 8px; border-radius: 999px; }
+.img-preview { width: 100%; border-radius: 16px; box-shadow: var(--shadow-lg); display: block; margin: 4px 0 14px; }
+
 /* 生成中 */
 .synth { text-align: center; padding-top: 28vh; }
 .orbit { width: 72px; height: 72px; margin: 0 auto 26px; border-radius: 50%; background: radial-gradient(circle, #fbd8c2 0 30%, transparent 31%); position: relative; animation: breathe 2.4s ease-in-out infinite; }

@@ -231,7 +231,7 @@ views.synth = async () => {
   try { p = await ai(C.prompts.synthesize(qa), { temperature: 0.7, tier: 'deep' }); if (!p || !p.mission) throw new Error('结果不完整'); p.offline = false; }
   catch (e) { offlineNote(e); p = offlineProfile(); await new Promise(r => setTimeout(r, 2200)); }
   p.generatedAt = dkey();
-  S.profile = p; save(true);
+  S.profile = p; S.dirtyAnswers = []; save(true);
   go('card');
 };
 function offlineProfile() {
@@ -275,10 +275,53 @@ views.card = () => {
   ${cardHTML(S.profile)}
   <div class="stack">
     <button class="btn primary block" data-go="plan">下一步：让教练帮我拆解使命 →</button>
-    <div class="row"><button class="btn" style="flex:1" data-act="saveimg">保存为图片</button><button class="btn" style="flex:1" data-act="editcard">改一改</button></div>
+    <div class="row"><button class="btn" style="flex:1" data-act="saveimg">保存为图片</button><button class="btn" style="flex:1" data-go="answers">查看 / 修改回答</button></div>
     ${S.profile.offline && AI_ON ? '<button class="btn accent block" data-act="regen">用 AI 重新生成</button>' : ''}
+    <button class="btn ghost block small" data-act="editcard">只改卡片上的文字</button>
   </div>`;
 };
+
+// 我的回答：查看全部 10 题，逐题修改，改完重新生成使命卡
+let editingQ = null;
+views.answers = () => {
+  const dirty = S.dirtyAnswers || [];
+  const list = C.questions.map(q => {
+    const A = ans(q.id), dim = C.dims[q.dim], editing = editingQ === q.id, changed = dirty.includes(q.id);
+    const body = editing ? `
+      <div class="field short"><textarea id="ea" placeholder="写下你的回答…">${esc(A.a)}</textarea>${micBtn('ea')}</div>
+      ${A.f ? `<div style="margin-top:12px">${coachSays(`<div class="bubble">${esc(A.f)}</div>`, '当时的追问')}</div>
+        <div class="field short" style="margin-top:10px"><textarea id="efa" placeholder="可以不答">${esc(A.fa)}</textarea>${micBtn('efa')}</div>` : ''}
+      <div class="row" style="margin-top:14px;justify-content:flex-end"><button class="btn sm ghost" data-act="cancelq">取消</button><button class="btn sm primary" data-act="saveq" data-q="${q.id}">保存</button></div>`
+      : `<p class="ans-text ${A.a.trim() ? '' : 'empty'}">${A.a.trim() ? esc(A.a) : '（这题跳过了，点「修改」补上）'}</p>
+      ${A.f && A.fa ? `<div class="ans-follow"><span>追问 · ${esc(A.f)}</span>${esc(A.fa)}</div>` : ''}`;
+    return `<div class="card qa ${editing ? 'editing' : ''}" id="qa${q.id}">
+      <div class="row between" style="margin-bottom:8px"><div class="row" style="gap:8px"><span class="qa-num">${pad(q.id)}</span><span class="dimtag" style="--c:${dim.color}">${dim.name}</span>${changed ? '<span class="qa-changed">已修改</span>' : ''}</div>
+        ${editing ? '' : `<button class="btn sm" data-act="editq" data-q="${q.id}">修改</button>`}</div>
+      <div class="qa-q">${esc(q.q)}</div>${body}</div>`;
+  }).join('');
+  app.innerHTML = `<div class="row between" style="margin:4px 0 6px"><button class="btn ghost sm" data-act="back">← 返回</button></div>
+  <h2>我的回答</h2>
+  <p class="muted small">想改哪题就改哪题。改完点最下面，教练会根据新的回答重新写你的使命卡。</p>
+  ${dirty.length ? `<div class="banner" data-act="regenfromanswers" style="margin-top:14px"><div><b>你改了 ${dirty.length} 题</b><div class="small">点这里，用新的回答重新生成使命卡</div></div><span>→</span></div>` : ''}
+  <div style="margin-top:16px">${list}</div>
+  <button class="btn ${dirty.length ? 'primary' : ''} block" data-act="regenfromanswers" style="margin-top:8px">根据回答重新生成使命卡</button>
+  <p class="faint" style="text-align:center;margin-top:10px">会替换当前的使命卡（手动改过的文字也会被替换），任务和复盘记录都保留</p>`;
+  if (editingQ) setTimeout(() => { // 等 render 的"回到顶部"之后再定位
+    const ta = $('#ea'); if (!ta) return;
+    $('#qa' + editingQ).scrollIntoView({ block: 'center' });
+    ta.focus({ preventScroll: true }); ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, 0);
+};
+function saveAnswer(id) {
+  const A = ans(id), a = $('#ea').value.trim(), fa = $('#efa') ? $('#efa').value.trim() : A.fa;
+  if (a !== A.a.trim() || fa !== (A.fa || '').trim()) {
+    A.a = a; A.fa = fa; A.judged = true;
+    S.dirtyAnswers = [...new Set([...(S.dirtyAnswers || []), id])];
+    toast('改好了');
+  }
+  editingQ = null; save(true);
+  const keepY = scrollY; render(); scrollTo(0, keepY);
+}
 
 // 编辑使命卡
 function editCard() {
@@ -293,45 +336,180 @@ function editCard() {
 const lines = v => v.split('\n').map(s => s.trim()).filter(Boolean);
 
 // 使命卡导出图片（纯 canvas，不依赖第三方库）
-function saveCardImage() {
-  const p = S.profile, W = 1080, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
-  const serif = '"Noto Serif SC","Songti SC","STSong","SimSun",serif', sans = '"PingFang SC","Microsoft YaHei",sans-serif';
-  const wrap = (text, x, y, maxW, lh, draw = true) => {
-    let line = '', yy = y;
+// 层次：暖色背景 + 柔光 → 两层"叠纸" → 带阴影的主卡片 → 卡内分区（天赋三格、价值观标签、想帮助的人、教练的话）
+function renderCardCanvas(p) {
+  const W = 1080, cv = document.createElement('canvas'), ctx = cv.getContext('2d');
+  const serif = '"Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","Songti SC","STSong","SimSun",serif';
+  const sans = '"PingFang SC","HarmonyOS Sans SC","MiSans","Microsoft YaHei","Noto Sans SC",sans-serif';
+  const K = { ink: '#3d332c', ink2: '#7d7166', ink3: '#b3a798', accent: '#d0704b', accentSoft: '#fbeae0', sage: '#5f7f52', sageSoft: '#e8f0e1', cream: '#faf3ea', line: '#efe4d6' };
+  const font = (w, s, f = sans) => { ctx.font = `${w} ${s}px ${f}`; };
+  const lines = (text, maxW, max = 99) => {
+    const out = []; let line = '';
     for (const ch of String(text || '')) {
-      if (ctx.measureText(line + ch).width > maxW && line) { draw && ctx.fillText(line, x, yy); line = ch; yy += lh; } else line += ch;
+      if (ch === '\n') { out.push(line); line = ''; continue; }
+      if (ctx.measureText(line + ch).width > maxW && line) { out.push(line); line = ch; } else line += ch;
     }
-    if (line) { draw && ctx.fillText(line, x, yy); yy += lh; }
-    return yy;
+    if (line) out.push(line);
+    if (out.length > max) { out.length = max; out[max - 1] = out[max - 1].slice(0, -1) + '…'; }
+    return out;
   };
-  const paint = (draw) => {
-    let y = 150;
+  const rr = (x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+  const CX = 60, CW = W - 120, PX = CX + 64, PW = CW - 128;
+  let cardTop = 0, cardBottom = 0;
+
+  // 一次排版函数：draw=false 只量高度，draw=true 真正绘制
+  const layout = draw => {
     ctx.textBaseline = 'top';
-    ctx.fillStyle = '#d0704b'; ctx.font = `600 30px ${sans}`; draw && ctx.fillText('我 的 使 命', 90, y); y += 80;
-    ctx.fillStyle = '#3d332c'; ctx.font = `700 60px ${serif}`; y = wrap(p.mission, 90, y, W - 180, 92, draw) + 40;
-    const sec = (title, body) => {
-      if (!body) return;
-      ctx.strokeStyle = '#eee5d8'; ctx.setLineDash([]); if (draw) { ctx.beginPath(); ctx.moveTo(90, y); ctx.lineTo(W - 90, y); ctx.stroke(); } y += 40;
-      ctx.fillStyle = '#b3a798'; ctx.font = `600 28px ${sans}`; draw && ctx.fillText(title, 90, y); y += 54;
-      ctx.fillStyle = '#3d332c'; ctx.font = `500 38px ${serif}`; y = wrap(body, 90, y, W - 180, 58, draw) + 30;
+    let y = 64;
+    // 顶部：小日出 + 品牌 + 日期
+    if (draw) {
+      const sx = CX + 34, sy = y + 40;
+      const sg = ctx.createLinearGradient(0, sy - 22, 0, sy); sg.addColorStop(0, '#f6b48f'); sg.addColorStop(1, '#e98a62');
+      ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 22, Math.PI, 0); ctx.fill();
+      ctx.strokeStyle = '#eba783'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      [[0, -34, 0, -44], [-26, -24, -33, -31], [26, -24, 33, -31]].forEach(([a, b, c, d]) => { ctx.beginPath(); ctx.moveTo(sx + a, sy + b); ctx.lineTo(sx + c, sy + d); ctx.stroke(); });
+      ctx.beginPath(); ctx.moveTo(sx - 36, sy + 2); ctx.lineTo(sx + 36, sy + 2); ctx.strokeStyle = '#e2cdb8'; ctx.stroke();
+      font(700, 34, serif); ctx.fillStyle = K.ink; ctx.fillText('心之所向', CX + 84, y + 16);
+      font(400, 26); ctx.fillStyle = K.ink3; ctx.textAlign = 'right'; ctx.fillText(p.generatedAt || dkey(), CX + CW - 8, y + 22); ctx.textAlign = 'left';
+    }
+    y += 110;
+    cardTop = y; y += 72;
+
+    // 标签
+    font(600, 28); const tag = '我 的 使 命', tw = ctx.measureText(tag).width + 48;
+    if (draw) { rr(PX, y, tw, 54, 27); ctx.fillStyle = K.accentSoft; ctx.fill(); ctx.fillStyle = K.accent; ctx.fillText(tag, PX + 24, y + 13); }
+    y += 54 + 40;
+
+    // 使命宣言（大号衬线 + 淡色引号 + 色条）
+    if (draw) { font(700, 220, serif); ctx.fillStyle = 'rgba(208,112,75,.12)'; ctx.textAlign = 'right'; ctx.fillText('”', PX + PW + 10, cardTop + 10); ctx.textAlign = 'left'; }
+    font(700, 62, serif); ctx.fillStyle = K.ink;
+    const ml = lines(p.mission, PW); ml.forEach((l, i) => draw && ctx.fillText(l, PX, y + i * 92)); y += ml.length * 92 + 22;
+    if (draw) { const bg = ctx.createLinearGradient(PX, 0, PX + 110, 0); bg.addColorStop(0, K.accent); bg.addColorStop(1, '#f0b08f'); rr(PX, y, 110, 8, 4); ctx.fillStyle = bg; ctx.fill(); }
+    y += 8 + 60;
+
+    const title = t => { if (draw) { ctx.fillStyle = K.accent; ctx.beginPath(); ctx.arc(PX + 6, y + 16, 6, 0, Math.PI * 2); ctx.fill(); font(600, 27); ctx.fillStyle = K.ink2; ctx.fillText(t, PX + 24, y + 1); } y += 56; };
+
+    // 天赋：三格卡片
+    const ts = (p.talents || []).slice(0, 3);
+    if (ts.length) {
+      title('我的天赋');
+      const gap = 20, n = ts.length, w = (PW - gap * (n - 1)) / n, ip = 24;
+      const cells = ts.map((t, i) => { font(700, 34, serif); const nl = lines(t, w - ip * 2, 3); font(400, 23); const nt = lines(p.talentNotes?.[i] || '', w - ip * 2, 5); return { nl, nt }; });
+      const h = Math.max(...cells.map(c => ip + 44 + 18 + c.nl.length * 46 + (c.nt.length ? 12 + c.nt.length * 35 : 0) + ip));
+      cells.forEach((c, i) => {
+        if (!draw) return;
+        const x = PX + i * (w + gap);
+        const cg = ctx.createLinearGradient(0, y, 0, y + h); cg.addColorStop(0, '#fdf6ee'); cg.addColorStop(1, '#f8ece0');
+        rr(x, y, w, h, 24); ctx.fillStyle = cg; ctx.fill();
+        ctx.fillStyle = K.accentSoft; ctx.beginPath(); ctx.arc(x + ip + 22, y + ip + 22, 22, 0, Math.PI * 2); ctx.fill();
+        font(700, 22, serif); ctx.fillStyle = K.accent; ctx.textAlign = 'center'; ctx.fillText(pad(i + 1), x + ip + 22, y + ip + 10); ctx.textAlign = 'left';
+        let yy = y + ip + 44 + 18;
+        font(700, 34, serif); ctx.fillStyle = K.ink; c.nl.forEach(l => { ctx.fillText(l, x + ip, yy); yy += 46; });
+        if (c.nt.length) { yy += 12; font(400, 23); ctx.fillStyle = K.ink2; c.nt.forEach(l => { ctx.fillText(l, x + ip, yy); yy += 35; }); }
+      });
+      y += h + 52;
+    }
+
+    // 价值观：绿色标签
+    const chipsRow = (items, style) => {
+      font(600, 30); let x = PX, rowH = 60;
+      items.forEach(t => {
+        const w = ctx.measureText(t).width + 52;
+        if (x + w > PX + PW) { x = PX; y += rowH + 14; }
+        if (draw) {
+          rr(x, y, w, rowH, 30);
+          if (style === 'solid') { ctx.fillStyle = K.sageSoft; ctx.fill(); ctx.fillStyle = K.sage; }
+          else { ctx.strokeStyle = '#e6d6c4'; ctx.lineWidth = 2; ctx.stroke(); ctx.fillStyle = K.ink2; }
+          ctx.fillText(t, x + 26, y + 14);
+        }
+        x += w + 14;
+      });
+      y += rowH + 52;
     };
-    sec('天赋', (p.talents || []).join('　·　'));
-    sec('价值观', (p.values || []).join('　·　'));
-    sec('我想帮助', p.serve);
-    if (p.quotes?.length) sec('你说过', p.quotes.slice(0, 3).map(([k, v]) => `${k}：${v}`).join('；'));
-    if (p.keywords?.length) sec('关键词', p.keywords.map(k => '#' + k).join('  '));
-    y += 40;
-    ctx.fillStyle = '#b3a798'; ctx.font = `400 26px ${sans}`; draw && ctx.fillText(`心之所向 · ${p.generatedAt || dkey()}`, 90, y); y += 120;
+    if (p.values?.length) { title('我在乎'); chipsRow(p.values, 'solid'); }
+
+    // 我想帮助：暖色底框 + 左侧色条
+    if (p.serve) {
+      title('我想帮助');
+      font(500, 34, serif); const sl = lines(p.serve, PW - 80);
+      const h = 36 * 2 + sl.length * 54;
+      if (draw) {
+        const g = ctx.createLinearGradient(PX, 0, PX + PW, 0); g.addColorStop(0, '#fcebe0'); g.addColorStop(1, '#fdf5ee');
+        rr(PX, y, PW, h, 24); ctx.fillStyle = g; ctx.fill();
+        rr(PX, y + 22, 7, h - 44, 4); ctx.fillStyle = K.accent; ctx.fill();
+        ctx.fillStyle = K.ink; sl.forEach((l, i) => ctx.fillText(l, PX + 44, y + 36 + i * 54));
+      }
+      y += h + 52;
+    }
+
+    // 离线版：你说过
+    if (p.quotes?.length) {
+      title('你说过');
+      p.quotes.slice(0, 4).forEach(([k, v]) => { font(400, 28); const ql = lines(`${k}｜${v}`, PW, 2); ql.forEach(l => { draw && (ctx.fillStyle = K.ink2, ctx.fillText(l, PX, y)); y += 44; }); y += 8; });
+      y += 36;
+    }
+
+    // 关键词
+    if (p.keywords?.length) { title('关键词'); chipsRow(p.keywords.map(k => '#' + k), 'line'); }
+
+    // 教练的话
+    if (p.insight && !p.offline) {
+      title('教练的话');
+      font(400, 28); const il = lines(p.insight, PW, 6);
+      il.forEach((l, i) => { if (draw) { ctx.fillStyle = K.ink2; ctx.fillText(l, PX, y + i * 48); } }); y += il.length * 48 + 40;
+    }
+
+    // 卡片底部
+    if (draw) { ctx.setLineDash([6, 10]); ctx.strokeStyle = K.line; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(PX, y); ctx.lineTo(PX + PW, y); ctx.stroke(); ctx.setLineDash([]); }
+    y += 32;
+    if (draw) { font(400, 24); ctx.fillStyle = K.ink3; ctx.fillText('10 个问题 · 认识自己', PX, y); ctx.textAlign = 'right'; ctx.fillText('心之所向 · 自我探索与成长', PX + PW, y); ctx.textAlign = 'left'; }
+    y += 30 + 64;
+    cardBottom = y;
+
+    // 卡片下方的一句话
+    y += 70;
+    if (draw) { font(400, 28, serif); ctx.fillStyle = '#b39c86'; ctx.textAlign = 'center'; ctx.fillText('愿你走在心之所向的路上', W / 2, y); ctx.textAlign = 'left'; }
+    y += 40 + 60;
     return y;
   };
-  cv.width = W; cv.height = 2000; ctx.font = `700 60px ${serif}`;
-  const H = Math.max(1350, paint(false));
+
+  cv.width = W; cv.height = 10;
+  const H = Math.ceil(layout(false));
   cv.height = H;
-  const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, '#fffdf9'); g.addColorStop(1, '#fbeadb');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  paint(true);
-  const a = document.createElement('a'); a.download = `我的使命卡_${dkey()}.png`; a.href = cv.toDataURL('image/png'); a.click();
-  toast('已保存图片');
+  const cardH = cardBottom - cardTop;
+
+  // 背景：暖色渐变 + 两团柔光
+  const bg = ctx.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#fbefe4'); bg.addColorStop(1, '#f3e1d1');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  const glow = (x, y, r, c) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, c); g.addColorStop(1, 'rgba(255,255,255,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); };
+  glow(W * 0.88, 120, 480, 'rgba(247,182,145,.45)');
+  glow(W * 0.06, H * 0.78, 560, 'rgba(176,201,156,.22)');
+
+  // 叠纸：两层错开的卡片，营造厚度
+  ctx.save(); ctx.shadowColor = 'rgba(150,90,50,.10)'; ctx.shadowBlur = 30; ctx.shadowOffsetY = 10;
+  rr(CX + 44, cardTop + 40, CW - 88, cardH, 40); ctx.fillStyle = '#efd5c2'; ctx.fill();
+  rr(CX + 22, cardTop + 20, CW - 44, cardH, 44); ctx.fillStyle = '#f7e4d6'; ctx.fill();
+  ctx.restore();
+  // 主卡片
+  ctx.save(); ctx.shadowColor = 'rgba(150,90,50,.18)'; ctx.shadowBlur = 60; ctx.shadowOffsetY = 24;
+  rr(CX, cardTop, CW, cardH, 48); ctx.fillStyle = '#fffdf9'; ctx.fill();
+  ctx.restore();
+  // 卡片顶部一抹暖光
+  ctx.save(); rr(CX, cardTop, CW, cardH, 48); ctx.clip();
+  const tg = ctx.createRadialGradient(CX + CW - 120, cardTop + 40, 0, CX + CW - 120, cardTop + 40, 420); tg.addColorStop(0, 'rgba(251,222,203,.55)'); tg.addColorStop(1, 'rgba(255,253,249,0)');
+  ctx.fillStyle = tg; ctx.fillRect(CX, cardTop, CW, 500);
+  ctx.restore();
+
+  layout(true);
+  return cv;
+}
+function saveCardImage() {
+  const url = renderCardCanvas(S.profile).toDataURL('image/png');
+  const name = `我的使命卡_${dkey()}.png`;
+  modal(`<h3>你的使命卡</h3>
+    <img class="img-preview" src="${url}" alt="使命卡图片">
+    <p class="faint" style="text-align:center;margin:-4px 0 14px">${isTouch ? '长按图片可以保存或发给朋友' : '右键图片也可以另存为'}</p>
+    <div class="row"><button class="btn" style="flex:1" data-act="close">关闭</button><a class="btn primary" style="flex:1;text-decoration:none" href="${url}" download="${name}">下载图片</a></div>`);
 }
 
 // 拆解使命
@@ -552,7 +730,8 @@ views.me = () => {
   const s = S.settings;
   app.innerHTML = `<div class="top"><div><div class="date">${S.profile.generatedAt || ''} 生成</div><h2 style="margin:4px 0 0">我的使命</h2></div></div>
   ${cardHTML(S.profile)}
-  <div class="row" style="margin-bottom:22px"><button class="btn" style="flex:1;padding:12px 8px" data-act="saveimg">保存图片</button><button class="btn" style="flex:1;padding:12px 8px" data-act="editcard">改一改</button>${AI_ON ? '<button class="btn" style="flex:1;padding:12px 8px" data-act="regen">重新生成</button>' : ''}</div>
+  <div class="row" style="margin-bottom:8px"><button class="btn" style="flex:1;padding:12px 8px" data-act="saveimg">保存为图片</button><button class="btn" style="flex:1;padding:12px 8px" data-go="answers">查看 / 修改回答</button></div>
+  <button class="btn ghost block small" data-act="editcard" style="margin-bottom:14px">只改卡片上的文字</button>
   <div class="card">
     <h3>教练与提醒</h3>
     <div class="set"><span>教练风格</span><div class="seg">${Object.entries(C.coachStyles).map(([k, v]) => `<button data-style="${k}" class="${s.style === k ? 'on' : ''}">${v.name}</button>`).join('')}</div></div>
@@ -632,6 +811,14 @@ document.addEventListener('click', async e => {
       save(true); closeModal(); return render();
     }
     case 'regen': if (confirm('根据你的十个回答重新生成使命卡？')) go('synth'); return;
+    case 'editq': editingQ = +el.dataset.q; return render();
+    case 'cancelq': { const y = scrollY; editingQ = null; render(); scrollTo(0, y); return; }
+    case 'saveq': return saveAnswer(+el.dataset.q);
+    case 'regenfromanswers':
+      if (editingQ) return toast('先保存正在修改的那一题');
+      if (!AI_ON && !confirm('AI 现在没连上，只能用离线模板生成，要继续吗？')) return;
+      if (confirm('用现在的回答重新生成使命卡？当前的使命卡会被替换。')) { editingQ = null; go('synth'); } return;
+    case 'back': return history.length > 1 ? history.back() : go(S.profile ? 'me' : 'home');
     case 'genplan': return genPlan(el);
     case 'saveplan': return savePlan();
     case 'regentasks': { const dd = dayOf(dkey()); dd.generated = false; render(); return genTasks(true); }
